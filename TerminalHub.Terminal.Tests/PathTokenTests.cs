@@ -40,6 +40,8 @@ public class PathTokenTests
         { "\\\\?\\D:\\x\\a.md", "\\\\?\\D:\\x\\a.md" },                         // 拡張長パス（? は先頭の接頭辞だけ許す）
         { "\\\\?\\UNC\\server\\share\\a.md", "\\\\?\\UNC\\server\\share\\a.md" },
         { "結果:\\\\?\\D:\\x\\a.md", "\\\\?\\D:\\x\\a.md" },
+        { "\\\\.\\D:\\x\\a.md", "\\\\.\\D:\\x\\a.md" },                         // DOS デバイスパス
+        { "結果:\\\\.\\D:\\x\\a.md", "\\\\.\\D:\\x\\a.md" },
         { "/mnt/c/Users/a.md", "/mnt/c/Users/a.md" },
         { "./a/b", "./a/b" },
         { "~/x/y.md", "~/x/y.md" },
