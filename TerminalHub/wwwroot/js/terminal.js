@@ -549,7 +549,7 @@ function showLinkCopyNotice(uri, success) {
 //
 // 全角文字は2セルを占め、xterm は2セル目を「幅0・getChars()=''」のセルとして返す。
 // これを ' ' として拾うと（旧実装）パスの途中に空白が入り、空白を含まない前提の
-// pathRegex がそこで切れる（例: C:\Users\info\テスト用メモ.md が
+// パス検出（path-tokens.js）がそこで切れる（例: C:\Users\info\テスト用メモ.md が
 // "C:\Users\info\テ" までしかリンク化されない）。幅0のセルは飛ばす。
 //
 // また x はセル列なので、全角があると文字数（match.index）とズレる。columns で引き直す。
@@ -572,12 +572,9 @@ function getBufferLineText(line) {
     return { text, columns };
 }
 
-// ファイルパス検出の正規表現（リンクプロバイダと選択/右クリックメニューで共有）。
-// 空白・引用符・括弧・全角句読点は含めない（: は C:\ のため許容）。
-// 第1候補: スラッシュ/バックスラッシュを含むトークン全体、第2候補: 拡張子付きファイル名。
-// ここを唯一の定義とし、右クリックメニュー側もこの source から都度 RegExp を作って使う
-// （＝表示上クリック可能なパスと、右クリックで拾うパスが必ず一致する）。
-const FILE_PATH_TOKEN_REGEX = /[^\s"'`()\[\]{}<>|;,！？。、（）「」]*[\\/][^\s"'`()\[\]{}<>|;,！？。、（）「」]*|[^\s"'`()\[\]{}<>|;,！？。、（）「」]+\.[A-Za-z][A-Za-z0-9]{0,7}/g;
+// ファイルパスの検出（正規表現と除外条件）は js/path-tokens.js の findPathTokens に一本化。
+// リンクプロバイダ（setupFilePathDetection）と右クリックメニュー（pathTokenAtCell）の両方が
+// これを使う（＝表示上クリック可能なパスと、右クリックで拾うパスが必ず一致する）。
 
 // URL検出の正規表現。ここを唯一の定義とし、WebLinksAddon にも urlRegex オプションで渡す
 // （＝左クリックでリンクになる範囲と、右クリック・フォールバックで拾う範囲が必ず一致する）。
@@ -603,10 +600,7 @@ function setupFilePathDetection(term, sessionId) {
         return;
     }
 
-    // 検出パターンは FILE_PATH_TOKEN_REGEX（モジュール先頭）に一本化。ここでは lastIndex を
-    // 汚さないよう source から専用インスタンスを作る。
-    const pathRegex = new RegExp(FILE_PATH_TOKEN_REGEX.source, 'g');
-
+    // 検出（正規表現と除外条件）は path-tokens.js の findPathTokens に一本化
     const linkProvider = {
         provideLinks: (bufferLineNumber, callback) => {
             // bufferLineNumber は 1 始まり、getLine() は 0 始まり
@@ -619,29 +613,11 @@ function setupFilePathDetection(term, sessionId) {
             const { text: lineText, columns } = getBufferLineText(line);
 
             const links = [];
-            let match;
-            pathRegex.lastIndex = 0;
-            while ((match = pathRegex.exec(lineText)) !== null) {
-                const text = match[0];
-
-                // スラッシュだけの並び（罫線的な表記等）はリンク化しない
-                if (/^[\\/]+$/.test(text)) continue;
-
-                // コミットハッシュの範囲表記（68bf789..9931160 等、fetch/push 出力）は
-                // 拡張子パターンに誤マッチするためスキップし、ハッシュリンク側に任せる
-                if (/^[0-9a-f]{7,40}\.\.[0-9a-f]{7,40}$/i.test(text)) continue;
-
-                // URL は URL 検出（WebLinksAddon）側に任せる:
-                // マッチを含む空白区切りトークンに "://" があればスキップ
-                const before = lineText.slice(0, match.index);
-                const tokenStart = before.search(/\S+$/) === -1 ? match.index : before.search(/\S+$/);
-                const token = lineText.slice(tokenStart).split(/\s/)[0];
-                if (token.includes('://')) continue;
-
+            for (const { index, text } of findPathTokens(lineText)) {
                 links.push({
                     range: {
-                        start: { x: columns[match.index] + 1, y: bufferLineNumber },
-                        end: { x: columns[match.index + text.length] + 1, y: bufferLineNumber }
+                        start: { x: columns[index] + 1, y: bufferLineNumber },
+                        end: { x: columns[index + text.length] + 1, y: bufferLineNumber }
                     },
                     text: text,
                     activate: (e, uri) => { if (isPrimaryClick(e)) activateTerminalPath(sessionId, uri); }
@@ -840,7 +816,7 @@ function setupUrlDetectionFallback(term) {
 // パスっぽい選択があるときだけ自前メニューを出し、それ以外はネイティブメニューに素通しする。
 // こうすると通常の文章を選んでの DeepL・スペルチェック・絵文字は従来どおり使える。
 
-// 選択がパスらしいか。リンクプロバイダの pathRegex と違い境界の切り出しは不要で、
+// 選択がパスらしいか。リンクプロバイダの findPathTokens と違い境界の切り出しは不要で、
 // 「区切り文字を含むか / ドライブレターで始まるか / 拡張子で終わるか」だけ見る。
 function looksLikePath(text) {
     if (!text || text.length > 4096 || /[\r\n]/.test(text)) return false;
@@ -938,25 +914,15 @@ function urlTokenAtCell(term, col, row) {
 }
 
 // バッファ上の (col,row) にパスリンクのトークンがあればその文字列を返す。無ければ null。
-// リンクプロバイダ（setupFilePathDetection）と同じ正規表現・同じ除外条件を用いるため、
+// リンクプロバイダ（setupFilePathDetection）と同じ findPathTokens を用いるため、
 // 「クリック可能なパスとして表示されているトークン」とちょうど一致する。
 function pathTokenAtCell(term, col, row) {
     const line = term.buffer.active.getLine(row);
     if (!line) return null;
     const { text: lineText, columns } = getBufferLineText(line);
-    const re = new RegExp(FILE_PATH_TOKEN_REGEX.source, 'g');
-    let match;
-    while ((match = re.exec(lineText)) !== null) {
-        const text = match[0];
-        // 以下 3 つの除外は setupFilePathDetection のリンク化条件と同一に保つ
-        if (/^[\\/]+$/.test(text)) continue;                                   // 罫線的なスラッシュ列
-        if (/^[0-9a-f]{7,40}\.\.[0-9a-f]{7,40}$/i.test(text)) continue;        // コミット範囲表記
-        const before = lineText.slice(0, match.index);
-        const tokenStart = before.search(/\S+$/) === -1 ? match.index : before.search(/\S+$/);
-        const token = lineText.slice(tokenStart).split(/\s/)[0];
-        if (token.includes('://')) continue;                                   // URL は URL 検出に委譲
-        const startCol = columns[match.index];
-        const endCol = columns[match.index + text.length];                     // 次文字の開始列＝排他的終端
+    for (const { index, text } of findPathTokens(lineText)) {
+        const startCol = columns[index];
+        const endCol = columns[index + text.length];                           // 次文字の開始列＝排他的終端
         if (col >= startCol && col < endCol) return text;
     }
     return null;
