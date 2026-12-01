@@ -25,7 +25,12 @@
 <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-unicode11@0.9.0/lib/addon-unicode11.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-web-links@0.12.0/lib/addon-web-links.js"></script>
 <script src="js/unicode-vs16.js"></script>
+<!-- URL・パスのリンクと右クリックメニューは本体と共通実装。パス操作だけここで HTTP API に差し替える -->
+<link rel="stylesheet" href="css/terminal-links.css" />
+<script src="js/path-tokens.js"></script>
+<script src="js/terminal-links.js"></script>
 <style>
   /* 本体 app.css の合成フォント TermMix と同じ定義（このページは app.css を読まない） */
   @font-face {
@@ -87,6 +92,44 @@
     return;
   }
 
+  // リンクの動作設定（本体のデバイス別設定を開くときに URL で受け取る。terminal.js の openSnapshotWindow）
+  window.setTerminalLinkCopyMode(params.get('linkCopy') === '1');
+  window.setMarkdownViewerEnabled(params.get('mdViewer') !== '0');
+
+  // パス操作はサーバーの API（Program.cs の /api/terminal/{id}/path/*）で行う。本体では C# 側が出すトーストの代わりに、
+  // 応答から成否をこのページで通知する（固定後にセッションやファイルが消えていれば失敗する）
+  function postPath(action, path) {
+    return fetch('/api/terminal/' + encodeURIComponent(sessionId) + '/path/' + action, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: path })
+    }).then((r) => r.json().catch(() => ({})).then((body) => ({ ok: r.ok, body: body || {} })));
+  }
+  function failureText(res, path) {
+    if (res.body.error === 'session') return 'セッションが見つかりません（閉じられた可能性があります）';
+    if (res.body.error === 'notFound') return 'パスが見つかりません: ' + path;
+    return '開けませんでした: ' + (res.body.fullPath || path);
+  }
+  const parentOf = (p) => p.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]*$/, '') || p;
+  const connectionFailed = () => showTerminalNotice('TerminalHub に接続できませんでした', false);
+  window.setTerminalPathHost({
+    openPath: (_, path) => postPath('open', path).then((res) => {
+      if (!res.ok) { showTerminalNotice(failureText(res, path), false); return; }
+      const label = res.body.kind === 'folder' ? 'フォルダを開きました: ' : 'ファイルを開きました: ';
+      showTerminalNotice(label + res.body.fullPath, true);
+    }).catch(connectionFailed),
+    openFolder: (_, path) => postPath('open-folder', path).then((res) => {
+      if (!res.ok) { showTerminalNotice(failureText(res, path), false); return; }
+      showTerminalNotice('フォルダを開きました: ' + parentOf(res.body.fullPath), true);
+    }).catch(connectionFailed),
+    // 見つからないときは null（呼び出し側が「見つかりません」を出す）。それ以外の失敗は reject
+    resolvePath: (_, path) => postPath('resolve', path).then((res) => {
+      if (res.ok) return res.body.fullPath;
+      if (res.body.error === 'notFound') return null;
+      throw new Error(failureText(res, path));
+    })
+  });
+
   fetch('/api/terminal/' + encodeURIComponent(sessionId) + '/snapshot', { cache: 'no-store' })
     .then((r) => {
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -136,6 +179,20 @@
     const fitAddon = new FitAddon.FitAddon();
     term.loadAddon(fitAddon);
     term.open($('term'));
+
+    // 本体と同じリンク（URL・ファイルパス）と右クリックメニュー（js/terminal-links.js）。
+    // コミットハッシュのリンクは本体の画面でダイアログを開く作りなので、ここでは付けない（通常の文字として選択・コピーはできる）
+    setupUrlDetection(term);
+    setupFilePathDetection(term, sessionId);
+    attachSelectionContextMenu(term, $('term'), sessionId);
+
+    // 選択中の Ctrl+C はコピー（本体の terminal.js と同じ）。xterm は入力を無効にしていても Ctrl+C の keydown を処理して
+    // 既定動作を止めるため、そのままでは copy イベントが起きない。false を返して xterm に処理させず、
+    // ブラウザが起こした copy イベントを xterm 自身のコピー処理（選択テキストを書き込む）に受けさせる
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.ctrlKey && e.code === 'KeyC' && e.type === 'keydown' && term.hasSelection()) return false;
+      return true;
+    });
 
     // 行数だけウィンドウに合わせる（列数は取得時のまま。折り返しを変えない）。
     // 戻り値は先頭から切り捨てられた行数（scrollback 上限に達した状態で行数を減らしたときだけ 0 以外）。

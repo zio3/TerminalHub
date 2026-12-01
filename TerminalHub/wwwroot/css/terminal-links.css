@@ -1,0 +1,32 @@
+/* ターミナルの右クリックメニュー（js/terminal-links.js）。本体（App.razor）と固定ビューア（terminal-snapshot.html）で共有する。
+   色は本体のテーマ変数（app.css の --th-*）に従い、変数の無いビューアでは既定の暗色に落とす。 */
+.terminal-context-menu {
+    position: fixed;
+    z-index: 2000;
+    min-width: 12rem;
+    padding: 0.25rem;
+    background-color: var(--th-surface, #252526);
+    border: 1px solid var(--th-border, #3c3c3c);
+    border-radius: var(--th-radius-sm, 4px);
+    box-shadow: var(--th-shadow-lg, 0 4px 16px rgba(0, 0, 0, .5));
+}
+
+.terminal-context-menu-item {
+    display: block;
+    width: 100%;
+    padding: 0.4rem 0.75rem;
+    border: 0;
+    border-radius: var(--th-radius-sm, 4px);
+    background: transparent;
+    color: var(--th-text-primary, #d4d4d4);
+    font-size: 0.875rem;
+    font-family: inherit;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.terminal-context-menu-item:hover,
+.terminal-context-menu-item:focus-visible {
+    background-color: var(--th-sidebar-hover, #2a2d2e);
+}

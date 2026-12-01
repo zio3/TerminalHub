@@ -915,58 +915,24 @@
             if (string.IsNullOrEmpty(basePath) || string.IsNullOrWhiteSpace(path))
                 return Task.CompletedTask;
 
-            var trimmed = path.Trim();
-
-            // 候補パスを解決して実在すれば開く（フォルダ=エクスプローラー / ファイル=既定アプリ）
-            bool TryOpen(string rawCandidate)
+            // 解決（行番号付き表記のフォールバック込み）と起動は固定ビューアの API と共通（TerminalPathOpener）。
+            // 開いたウィンドウが前面に来ない・起動が遅い等で無反応に見えるため、成功も緑トーストで通知する
+            // （解決後のフルパスを出し、意図と違う場所に気づけるように）
+            var (result, fullPath) = TerminalPathOpener.Open(ExplorerLauncher, basePath, path);
+            switch (result)
             {
-                var candidate = TerminalPathResolver.ExpandHomePath(rawCandidate);
-                string fullPath;
-                try
-                {
-                    fullPath = System.IO.Path.IsPathRooted(candidate)
-                        ? System.IO.Path.GetFullPath(candidate)
-                        : System.IO.Path.GetFullPath(System.IO.Path.Combine(basePath, candidate));
-                }
-                catch
-                {
-                    // 不正なパス文字等は開けない扱い（誤検出クリックの可能性が高い）
-                    return false;
-                }
-
-                if (Directory.Exists(fullPath))
-                {
-                    // 開いたウィンドウが前面に来ない・起動が遅い等で無反応に見えるため、
-                    // 成功も緑トーストで通知する（解決後のフルパスを出し、意図と違う場所に気づけるように）。
-                    // OpenFolder は例外を内部で握りつぶすため、戻り値でトーストをゲートし偽の成功表示を防ぐ
-                    if (ExplorerLauncher.OpenFolder(fullPath))
-                    {
-                        toast?.ShowSuccess(string.Format(L["Root.Toast.FolderOpenedFormat"], fullPath));
-                    }
-                    return true;
-                }
-                if (File.Exists(fullPath))
-                {
-                    // ファイルは既定のアプリで開く
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName = fullPath,
-                        UseShellExecute = true,
-                    });
-                    toast?.ShowSuccess(string.Format(L["Root.Toast.FileOpenedFormat"], fullPath));
-                    return true;
-                }
-                return false;
-            }
-
-            if (!TryOpen(trimmed))
-            {
-                // Root.razor:123 のような行番号付き表記は末尾の :数字 を落として再試行
-                var withoutLineNumber = System.Text.RegularExpressions.Regex.Replace(trimmed, @"(?::\d+)+$", "");
-                if (withoutLineNumber == trimmed || !TryOpen(withoutLineNumber))
-                {
-                    toast?.ShowWarning(string.Format(L["Root.Toast.PathNotFoundFormat"], trimmed));
-                }
+                case TerminalPathOpenResult.OpenedFolder:
+                    toast?.ShowSuccess(string.Format(L["Root.Toast.FolderOpenedFormat"], fullPath!));
+                    break;
+                case TerminalPathOpenResult.OpenedFile:
+                    toast?.ShowSuccess(string.Format(L["Root.Toast.FileOpenedFormat"], fullPath!));
+                    break;
+                case TerminalPathOpenResult.NotFound:
+                    toast?.ShowWarning(string.Format(L["Root.Toast.PathNotFoundFormat"], path.Trim()));
+                    break;
+                default:
+                    Logger.LogWarning("[PathClick] 開けませんでした: {Path}", fullPath);
+                    break;
             }
         }
         catch (Exception ex)
@@ -982,28 +948,31 @@
     /// ファイルをメール等へドラッグしたい（開くのではなく置き場所へ行きたい）ケース向け。
     /// </summary>
     [JSInvokable]
-    public async Task OnTerminalPathOpenFolder(string sessionId, string path)
+    public Task OnTerminalPathOpenFolder(string sessionId, string path)
     {
         try
         {
-            // 解決規則は ResolveTerminalPath と同一（行番号付き表記のフォールバック込み）
-            var resolved = await ResolveTerminalPath(sessionId, path);
-            if (resolved == null)
+            if (!Guid.TryParse(sessionId, out var guid) || string.IsNullOrWhiteSpace(path))
+                return Task.CompletedTask;
+            var basePath = sessions.FirstOrDefault(s => s.SessionId == guid)?.FolderPath;
+
+            // 解決規則は ResolveTerminalPath と同一（行番号付き表記のフォールバック込み）。固定ビューアの API と共通
+            var (result, resolved) = TerminalPathOpener.OpenContainingFolder(ExplorerLauncher, basePath, path);
+            if (result == TerminalPathOpenResult.NotFound)
             {
                 toast?.ShowWarning(string.Format(L["Root.Toast.PathNotFoundFormat"], path.Trim()));
-                return;
             }
-
-            if (ExplorerLauncher.OpenFolderAndSelect(resolved))
+            else if (result == TerminalPathOpenResult.OpenedFolder)
             {
-                var parent = System.IO.Path.GetDirectoryName(resolved);
-                toast?.ShowSuccess(string.Format(L["Root.Toast.FolderOpenedFormat"], parent ?? resolved));
+                var parent = System.IO.Path.GetDirectoryName(resolved!);
+                toast?.ShowSuccess(string.Format(L["Root.Toast.FolderOpenedFormat"], parent ?? resolved!));
             }
         }
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "[PathOpenFolder] フォルダを開けませんでした: {Path}", path);
         }
+        return Task.CompletedTask;
     }
 
     /// <summary>
