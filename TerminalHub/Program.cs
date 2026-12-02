@@ -571,6 +571,90 @@ app.MapGet("/api/terminal/{sessionId:guid}/markdown", (Guid sessionId, string? p
     });
 });
 
+// 固定ビューア（wwwroot/terminal-snapshot.html）のパスリンク・右クリックメニュー用。本体は Blazor の JS 相互運用
+// （Root.razor の OnTerminalPathClick 等）で同じことをするが、ビューアは Blazor の回線を持たない単独ページなのでここで受ける。
+// 解決と起動は本体と共通（TerminalPathResolver / TerminalPathOpener）。いずれも POST + application/json のみ受け付け、
+// Origin・Sec-Fetch-Site があれば同一オリジンであることを求める（他サイトのページから叩かせる CSRF 対策。LocalRequestGuard）。
+// 応答: 成功 200 { fullPath, kind }。セッションが無い 404 { error: "session" }、パスが無い 404 { error: "notFound" }、
+// 起動に失敗 500 { error: "failed", fullPath }。
+async Task<(IResult? Rejected, SessionInfo? Session, string? Path)> ReadTerminalPathRequestAsync(
+    HttpRequest request, Guid sessionId, ISessionManager sessionManager, Microsoft.Extensions.Logging.ILogger logger)
+{
+    if (!LocalRequestGuard.IsJsonContentType(request.ContentType))
+        return (Results.StatusCode(StatusCodes.Status415UnsupportedMediaType), null, null);
+    var origin = request.Headers.Origin.ToString();
+    var fetchSite = request.Headers["Sec-Fetch-Site"].ToString();
+    if (!LocalRequestGuard.IsSameOrigin(origin, request.Scheme, request.Host.Host, request.Host.Port) ||
+        !LocalRequestGuard.IsAllowedFetchSite(fetchSite))
+    {
+        logger.LogWarning("[TerminalPath] 他オリジンからの要求を拒否: Origin={Origin} Sec-Fetch-Site={Site} Host={Host}",
+            origin, fetchSite, request.Host.Value);
+        return (Results.StatusCode(StatusCodes.Status403Forbidden), null, null);
+    }
+
+    TerminalPathRequest? body;
+    try
+    {
+        body = await request.ReadFromJsonAsync<TerminalPathRequest>();
+    }
+    catch (System.Text.Json.JsonException)
+    {
+        return (Results.BadRequest(), null, null);
+    }
+    if (string.IsNullOrWhiteSpace(body?.Path))
+        return (Results.BadRequest(), null, null);
+
+    var session = sessionManager.GetSessionInfo(sessionId);
+    if (session == null)
+        return (Results.NotFound(new { error = "session" }), null, null);
+    return (null, session, body.Path);
+}
+
+IResult TerminalPathOpenResponse(TerminalPathOpenResult result, string? fullPath) => result switch
+{
+    TerminalPathOpenResult.NotFound => Results.NotFound(new { error = "notFound" }),
+    TerminalPathOpenResult.Failed => Results.Json(new { error = "failed", fullPath }, statusCode: StatusCodes.Status500InternalServerError),
+    TerminalPathOpenResult.OpenedFolder => Results.Ok(new { fullPath, kind = "folder" }),
+    _ => Results.Ok(new { fullPath, kind = "file" }),
+};
+
+// パスを開く（フォルダ=エクスプローラー / ファイル=既定のアプリ）。リンクの左クリック・メニューの「開く」
+app.MapPost("/api/terminal/{sessionId:guid}/path/open", async (Guid sessionId, HttpRequest request,
+    ISessionManager sessionManager, IExplorerLauncherService explorer, ILogger<Program> logger) =>
+{
+    var (rejected, session, path) = await ReadTerminalPathRequestAsync(request, sessionId, sessionManager, logger);
+    if (rejected != null) return rejected;
+    var (result, fullPath) = TerminalPathOpener.Open(explorer, session!.FolderPath, path);
+    if (result == TerminalPathOpenResult.Failed)
+        logger.LogWarning("[TerminalPath] 開けませんでした: {Path}", fullPath);
+    return TerminalPathOpenResponse(result, fullPath);
+});
+
+// 親フォルダを開いて対象を選択状態にする。メニューの「フォルダを開く」。成功時の fullPath は対象のフルパス
+app.MapPost("/api/terminal/{sessionId:guid}/path/open-folder", async (Guid sessionId, HttpRequest request,
+    ISessionManager sessionManager, IExplorerLauncherService explorer, ILogger<Program> logger) =>
+{
+    var (rejected, session, path) = await ReadTerminalPathRequestAsync(request, sessionId, sessionManager, logger);
+    if (rejected != null) return rejected;
+    var (result, fullPath) = TerminalPathOpener.OpenContainingFolder(explorer, session!.FolderPath, path);
+    if (result == TerminalPathOpenResult.Failed)
+        logger.LogWarning("[TerminalPath] フォルダを開けませんでした: {Path}", fullPath);
+    return TerminalPathOpenResponse(result, fullPath);
+});
+
+// 実在するフルパスに解決するだけ（副作用なし）。メニューの「フルパスをコピー」。
+// パスを URL に載せないため、これも POST で受ける
+app.MapPost("/api/terminal/{sessionId:guid}/path/resolve", async (Guid sessionId, HttpRequest request,
+    ISessionManager sessionManager, ILogger<Program> logger) =>
+{
+    var (rejected, session, path) = await ReadTerminalPathRequestAsync(request, sessionId, sessionManager, logger);
+    if (rejected != null) return rejected;
+    var fullPath = TerminalPathResolver.Resolve(session!.FolderPath, path);
+    return fullPath == null
+        ? Results.NotFound(new { error = "notFound" })
+        : Results.Ok(new { fullPath, kind = Directory.Exists(fullPath) ? "folder" : "file" });
+});
+
 // 診断用: 生チャンクリングのダンプ取得（xterm 表示崩れの事後調査。docs/raw-chunk-ring.md 参照）。
 // 一覧でセッションを確認し、崩れたセッションの GUID を指定して取り出す。
 // いずれも設定「開発ツール > ターミナル診断」が ON のときだけ応答する（OFF の間はリングに何も溜まらない）
@@ -834,3 +918,6 @@ static string? GetArgValue(string[] args, string key)
     }
     return null;
 }
+
+/// <summary>固定ビューアのパス操作 API（/api/terminal/{sessionId}/path/*）の要求本文。</summary>
+record TerminalPathRequest(string? Path);

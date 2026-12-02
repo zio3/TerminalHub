@@ -27,6 +27,7 @@
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+JP:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="@Assets["app.css"]" />
+    <link rel="stylesheet" href="@Assets["css/terminal-links.css"]" />
     <link rel="stylesheet" href="@Assets["TerminalHub.styles.css"]" />
 
     <!-- xterm.js 6.0.0（@xterm/* スコープ版）。グローバル名は従来と同一: Terminal / FitAddon.FitAddon / WebLinksAddon.WebLinksAddon / Unicode11Addon.Unicode11Addon / WebglAddon.WebglAddon
@@ -85,6 +86,8 @@
 
     <!-- パスリンクの検出（terminal.js が使う純関数。テストが node で直接読む） -->
     <script src="js/path-tokens.js"></script>
+    <!-- URL・パスのリンクと右クリックメニュー（固定ビューアと共通） -->
+    <script src="js/terminal-links.js"></script>
     <script src="js/terminal.js"></script>
     <script src="js/link-plugins.js"></script>
     <script src="js/helpers.js"></script>
