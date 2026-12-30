@@ -13,6 +13,10 @@ TerminalHub is a Windows desktop application that brings multi-session managemen
 
 Just run the installer — no .NET installation required.
 
+[![TerminalHub showing a notification from a session that is waiting for a reply (click to open the page with the promo video)](docs/landing/assets/promo-en-poster.jpg)](https://zio3.github.io/TerminalHub/landing/)
+
+▶ [Watch the 16-second video](https://zio3.github.io/TerminalHub/landing/)
+
 ---
 
 ## Why TerminalHub?
