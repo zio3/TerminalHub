@@ -200,7 +200,20 @@ body {
     justify-content: center;
 }
 
-/* ===== Demo ===== */
+/* ===== Promo / Demo ===== */
+.promo-section {
+    padding: 3rem 0 1rem;
+}
+.promo-video {
+    display: block;
+    width: 100%;
+    max-width: 960px;
+    height: auto;
+    margin: 1.5rem auto 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+}
+
 .demo-section {
     padding: 4rem 0;
 }

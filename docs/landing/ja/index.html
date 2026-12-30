@@ -12,6 +12,19 @@
     <link rel="alternate" hreflang="en" href="https://zio3.github.io/TerminalHub/landing/" />
     <link rel="alternate" hreflang="ja" href="https://zio3.github.io/TerminalHub/landing/ja/" />
     <link rel="alternate" hreflang="x-default" href="https://zio3.github.io/TerminalHub/landing/" />
+    <!-- リンクカード（OGP / X） -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="TerminalHub" />
+    <meta property="og:url" content="https://zio3.github.io/TerminalHub/landing/ja/" />
+    <meta property="og:title" content="TerminalHub - マルチセッションターミナル" />
+    <meta property="og:description" content="複数の AI CLI セッションを、ひとつの画面で。Windows 専用。Claude Code / Codex CLI / Antigravity / Grok に対応。" />
+    <meta property="og:image" content="https://zio3.github.io/TerminalHub/landing/assets/og-ja.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="TerminalHub たくさんのセッションを、手元に。" />
+    <meta property="og:locale" content="ja_JP" />
+    <meta property="og:locale:alternate" content="en_US" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link href="../css/landing.css" rel="stylesheet" />
 </head>
 <body>
@@ -57,6 +70,35 @@
             </div>
         </div>
     </header>
+
+    <!-- Promo Video Section -->
+    <section class="promo-section">
+        <div class="container">
+            <h2 class="section-title plain text-center">16秒でわかる TerminalHub</h2>
+            <video id="promoVideo" class="promo-video" controls muted loop playsinline preload="metadata"
+                   width="1920" height="1080" poster="../assets/promo-ja-poster.jpg"
+                   aria-label="TerminalHub の紹介動画。増えすぎたターミナルが一画面にまとまり、返事待ちのセッションを通知から開いて返信するまで">
+                <source src="../assets/promo-ja.mp4" type="video/mp4" />
+            </video>
+        </div>
+    </section>
+    <script>
+        // 画面に入っている間だけ音なしで自動再生する。「視差効果を減らす」設定の人には自動再生しない。
+        // 利用者が自分で止めたあとは、スクロールで戻ってきても勝手に再開しない。
+        (function() {
+            var v = document.getElementById('promoVideo');
+            if (!('IntersectionObserver' in window)) return;
+            if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            var visible = false, stoppedByUser = false;
+            v.addEventListener('pause', function() { if (visible) stoppedByUser = true; });
+            v.addEventListener('play', function() { stoppedByUser = false; });
+            new IntersectionObserver(function(entries) {
+                visible = entries[entries.length - 1].isIntersecting;
+                if (!visible) v.pause();
+                else if (!stoppedByUser) v.play().catch(function() {});
+            }, { threshold: 0.5 }).observe(v);
+        })();
+    </script>
 
     <!-- Interactive Demo Section -->
     <section class="demo-section">
