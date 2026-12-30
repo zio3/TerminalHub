@@ -13,6 +13,10 @@ TerminalHub は、Claude Code / Codex CLI / Antigravity / Grok の複数セッ�
 
 インストーラーを実行するだけで使用できます（.NET のインストール不要）
 
+[![TerminalHub の画面。返事を待っているセッションが通知で分かる（クリックで紹介動画のあるページへ）](docs/landing/assets/promo-ja-poster.jpg)](https://zio3.github.io/TerminalHub/landing/ja/)
+
+▶ [16秒の紹介動画を見る](https://zio3.github.io/TerminalHub/landing/ja/)
+
 ---
 
 ## なぜ TerminalHub？
